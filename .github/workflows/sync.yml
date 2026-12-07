@@ -1,0 +1,35 @@
+name: Sync encrypted hosts
+
+# كل ربع ساعة: بنسحب نسخة الهوستات المشفّرة من لوحة PLUS ومنحفظها هون.
+# التطبيقات بتقرأ hosts.txt من هون لما plus.drnablus.com يكون طافي.
+# إذا اللوحة طافية، بنخلّي آخر نسخة زي ما هي (ما منمسحها).
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-hosts
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch and save
+        run: |
+          set -u
+          body=$(curl -fsS --max-time 30 https://plus.drnablus.com/drsat-plus/hosts-backup.php) || { echo "Panel unreachable: keeping the last copy."; exit 0; }
+          case "$body" in h1:*) ;; *) echo "Unexpected answer: keeping the last copy."; exit 0 ;; esac
+          if [ "${#body}" -gt 200000 ]; then echo "Too large: keeping the last copy."; exit 0; fi
+          printf '%s' "$body" > hosts.txt
+          if git ls-files --error-unmatch hosts.txt >/dev/null 2>&1 && git diff --quiet -- hosts.txt; then echo "Unchanged."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add hosts.txt
+          git commit -m "Update encrypted hosts"
+          git push
